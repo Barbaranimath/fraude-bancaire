@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Détection de Fraude Bancaire — XGBoost sur données déséquilibrées</title>
+<meta name="description" content="Projet de data science : détecter 0,17 % de transactions frauduleuses parmi 284 807 opérations. SMOTE, XGBoost (ROC-AUC 0,9792), explicabilité SHAP. Par Nimath Barbara Saroukou.">
+<style>
+  :root{
+    --bg:#0d1117; --bg2:#010409; --card:#161b22; --card2:#1c2330; --line:#30363d;
+    --ink:#e6edf3; --soft:#8b949e; --green:#3fb950; --blue:#58a6ff; --gold:#d29922; --red:#f8817a;
+    --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font-family:-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;line-height:1.6}
+  a{color:var(--blue);text-decoration:none} a:hover{text-decoration:underline}
+  code{font-family:var(--mono);font-size:.92em;background:var(--card2);padding:1px 6px;border-radius:6px}
+  header.site{background:var(--bg2);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+  .nav{max-width:1080px;margin:0 auto;padding:12px 22px;display:flex;align-items:center;gap:12px}
+  .mark{width:36px;height:36px;border-radius:8px;background:var(--card);border:1px solid var(--line);
+        display:flex;align-items:center;justify-content:center;font-family:var(--mono);color:var(--green);font-weight:700}
+  .nav .path{font-family:var(--mono);font-size:.95rem;color:var(--ink)}
+  .nav .path span{color:var(--soft)}
+  .nav .sp{flex:1}
+  .nav a.btn{border:1px solid var(--line);color:var(--ink);padding:6px 14px;border-radius:8px;font-size:.88rem;background:var(--card)}
+  .nav a.btn:hover{border-color:var(--soft);text-decoration:none}
+  .hero{max-width:1080px;margin:0 auto;padding:46px 22px 6px;display:grid;grid-template-columns:1.05fr 1fr;gap:34px;align-items:center}
+  .hero .kicker{font-family:var(--mono);color:var(--green);font-size:.85rem}
+  .hero h1{font-size:2.35rem;line-height:1.15;margin:10px 0 12px;font-weight:800;letter-spacing:-.5px}
+  .hero h1 em{font-style:normal;color:var(--blue)}
+  .hero p{color:var(--soft);font-size:1.03rem;margin:0 0 18px}
+  .badges{display:flex;flex-wrap:wrap;gap:8px}
+  .badge{font-family:var(--mono);font-size:.78rem;border:1px solid var(--line);background:var(--card);
+         border-radius:999px;padding:4px 12px;color:var(--soft)}
+  .badge b{color:var(--ink)}
+  .term{background:var(--bg2);border:1px solid var(--line);border-radius:12px;overflow:hidden;box-shadow:0 18px 40px rgba(0,0,0,.45)}
+  .term .bar{display:flex;gap:8px;align-items:center;background:var(--card);padding:10px 14px;border-bottom:1px solid var(--line)}
+  .dot{width:12px;height:12px;border-radius:50%}
+  .term .title{margin-left:8px;font-family:var(--mono);font-size:.8rem;color:var(--soft)}
+  .term pre{margin:0;padding:16px 18px;font-family:var(--mono);font-size:.84rem;line-height:1.7;color:#c9d1d9;overflow-x:auto}
+  .term .p{color:var(--green)} .term .n{color:var(--gold)} .term .c{color:var(--soft)}
+  main{max-width:1080px;margin:0 auto;padding:26px 22px 8px}
+  section.blk{margin-bottom:30px}
+  h2.sec{font-family:var(--mono);font-size:1.02rem;color:var(--soft);font-weight:600;margin:0 0 14px}
+  h2.sec::before{content:"# ";color:var(--green)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:24px 26px}
+  .card p{color:var(--soft)} .card p b,.card p strong{color:var(--ink)}
+  button.go{background:var(--green);color:#06280f;border:none;padding:11px 26px;border-radius:8px;
+            font:inherit;font-weight:700;cursor:pointer}
+  button.go:hover{filter:brightness(1.1)}
+  .metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+  .metric{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:14px 16px;text-align:center}
+  .metric .v{font-family:var(--mono);font-size:1.45rem;font-weight:700}
+  .metric .l{color:var(--soft);font-size:.74rem;text-transform:uppercase;letter-spacing:1px}
+  .cm{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-width:430px}
+  .cm .cell{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:var(--bg)}
+  .cm .cell .v{font-family:var(--mono);font-size:1.3rem;font-weight:700}
+  .cm .cell .l{color:var(--soft);font-size:.78rem}
+  .cm .good{border-color:rgba(63,185,80,.5)} .cm .bad{border-color:rgba(248,81,73,.55)}
+  input[type=range]{width:260px;accent-color:var(--green)}
+  table{width:100%;border-collapse:collapse;font-size:.93rem}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--soft);font-family:var(--mono);font-size:.78rem;text-transform:uppercase;letter-spacing:.5px}
+  td.num{font-family:var(--mono);text-align:right} th.num{text-align:right}
+  .feats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .feat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px}
+  .feat .ic{font-size:1.25rem}
+  .feat h3{margin:8px 0 6px;font-size:1.02rem}
+  .feat p{margin:0;color:var(--soft);font-size:.93rem}
+  .bar2{height:8px;background:var(--card2);border-radius:99px;margin-top:4px;overflow:hidden}
+  .bar2 i{display:block;height:100%;background:var(--blue);border-radius:99px}
+  footer{max-width:1080px;margin:0 auto;padding:10px 22px 42px;color:var(--soft);font-size:.9rem;
+         display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between}
+  .scrollx{overflow-x:auto}
+  @media (max-width:860px){ .hero{grid-template-columns:1fr} .feats{grid-template-columns:1fr}
+    .metrics{grid-template-columns:1fr 1fr} .hero h1{font-size:1.95rem} .nav .path span{display:none} }
+</style>
+</head>
+<body>
+<header class="site">
+  <div class="nav">
+    <div class="mark">&gt;_</div>
+    <div class="path">Barbaranimath <span>/</span> fraude-bancaire</div>
+    <div class="sp"></div>
+    <a class="btn" href="https://github.com/Barbaranimath/fraude-bancaire">★ GitHub</a>
+    <a class="btn" href="https://portfolio-ashy-nine-41.vercel.app/projects/detection-fraude-bancaire">Portfolio</a>
+  </div>
+</header>
+
+<section class="hero">
+  <div>
+    <div class="kicker">$ whoami — data science · classification</div>
+    <h1>Détection de Fraude<br>Bancaire <em>XGBoost</em></h1>
+    <p>Identifier <strong style="color:var(--ink)">0,17 % de transactions frauduleuses</strong> parmi
+       <strong style="color:var(--ink)">284 807 opérations</strong> réelles. Le vrai défi n'est pas l'algorithme,
+       c'est le déséquilibre extrême : un modèle qui prédit « normal » partout affiche 99,8 % d'accuracy…
+       et ne détecte aucune fraude. Rééquilibrage SMOTE, trois modèles comparés, et explicabilité SHAP —
+       exigence du secteur bancaire réglementé.</p>
+    <div class="badges">
+      <span class="badge">modèle <b>XGBoost</b></span>
+      <span class="badge">ROC-AUC <b>0,9792</b></span>
+      <span class="badge">déséquilibre <b>SMOTE</b></span>
+      <span class="badge">explicabilité <b>SHAP</b></span>
+      <span class="badge">statut <b style="color:var(--green)">● en ligne</b></span>
+    </div>
+  </div>
+  <div class="term">
+    <div class="bar"><span class="dot" style="background:#f85149"></span><span class="dot" style="background:#d29922"></span><span class="dot" style="background:#3fb950"></span><span class="title">bash — fraude-bancaire : résultats (jeu de test)</span></div>
+    <pre><span class="c"># dataset : Credit Card Fraud (MLG-ULB)</span>
+transactions_analysees : <span class="n">284 807</span>
+fraudes (0,17 %)       : <span class="n">492</span>
+reequilibrage          : SMOTE
+modeles_compares       : Random Forest,
+                         XGBoost, Logistique
+modele_retenu          : <span class="n">XGBoost</span>
+roc_auc                : <span class="n">0.9792</span>
+rappel_fraude          : <span class="n">88,8 %</span>
+explicabilite          : SHAP</pre>
+  </div>
+</section>
+
+<main>
+  <section class="blk">
+    <h2 class="sec">mini-démo-en-direct</h2>
+    <div class="card">
+      <p style="margin-top:0">Le vrai modèle XGBoost a été entraîné hors ligne sur les 284 807 transactions (voir les résultats plus bas).
+         Pour montrer le principe ici même, cette mini-démo entraîne <b>une régression logistique dans votre navigateur</b>,
+         sur des transactions <b>synthétiques déséquilibrées</b> générées à la volée (même problème : une fraude rare à retrouver), avec pondération de la classe fraude — l'équivalent simple du rééquilibrage SMOTE du vrai projet.
+         Déplacez le seuil pour voir le compromis entre fraudes détectées et fausses alertes.</p>
+      <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin:14px 0">
+        <button class="go" id="trainBtn">▶ Entraîner le mini-modèle</button>
+        <label style="color:var(--soft)">Seuil de décision : <b id="thrVal" style="color:var(--ink)">0,50</b>
+          <input type="range" id="thr" min="0.05" max="0.95" step="0.01" value="0.5"></label>
+      </div>
+      <div id="demoOut"><p style="color:var(--soft)">Cliquez sur « Entraîner » — l'entraînement prend une fraction de seconde.</p></div>
+    </div>
+  </section>
+
+  <section class="blk">
+    <h2 class="sec">résultats-du-vrai-projet</h2>
+    <div class="card">
+      <div class="metrics">
+        <div class="metric"><div class="v" style="color:var(--gold)">0,9792</div><div class="l">ROC-AUC (XGBoost)</div></div>
+        <div class="metric"><div class="v">284 807</div><div class="l">Transactions analysées</div></div>
+        <div class="metric"><div class="v">0,17 %</div><div class="l">Part de fraudes</div></div>
+        <div class="metric"><div class="v">88,8 %</div><div class="l">Rappel (fraude)</div></div>
+      </div>
+      <p>XGBoost distingue correctement une fraude d'une transaction légitime dans <b>97,9 % des cas</b> (ROC-AUC).
+         Le rappel de <b>88,8 %</b> signifie que près de 9 fraudes sur 10 sont interceptées. L'analyse SHAP identifie les
+         variables déterminantes de chaque décision — dans un secteur réglementé, un score sans explication ne passe pas.</p>
+    </div>
+  </section>
+
+  <section class="blk">
+    <h2 class="sec">méthode</h2>
+    <div class="feats">
+      <div class="feat"><div class="ic">⚖️</div><h3>Le déséquilibre d'abord</h3>
+        <p>492 fraudes contre 284 315 transactions légitimes. Sans traitement, n'importe quel modèle « apprend » à tout prédire normal.</p></div>
+      <div class="feat"><div class="ic">🧬</div><h3>SMOTE</h3>
+        <p>Génération d'exemples synthétiques de la classe minoritaire pour équilibrer l'entraînement, sans toucher au jeu de test.</p></div>
+      <div class="feat"><div class="ic">🏁</div><h3>Trois modèles comparés</h3>
+        <p>Random Forest, XGBoost et régression logistique, évalués sur ROC-AUC, précision et rappel — pas sur l'accuracy, trompeuse ici.</p></div>
+      <div class="feat"><div class="ic">🎯</div><h3>Le rappel compte</h3>
+        <p>Une fraude manquée coûte plus cher qu'une fausse alerte : le rappel de la classe fraude est la métrique qui décide.</p></div>
+      <div class="feat"><div class="ic">🔍</div><h3>SHAP</h3>
+        <p>Chaque prédiction s'explique : contribution de chaque variable, dans les deux sens. Auditable par un humain.</p></div>
+      <div class="feat"><div class="ic">🧪</div><h3>Protocole propre</h3>
+        <p>Le rééquilibrage ne s'applique qu'à l'entraînement ; le jeu de test garde la distribution réelle, sinon les scores mentent.</p></div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div>© 2026 Nimath Barbara Saroukou — conçu, codé et déployé par elle-même.</div>
+  <div><a href="https://github.com/Barbaranimath/fraude-bancaire">Code source</a> · <a href="https://portfolio-ashy-nine-41.vercel.app">Portfolio</a></div>
+</footer>
+
+<script>
+"use strict";
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function randn(rnd){let u=0,v=0;while(!u)u=rnd();while(!v)v=rnd();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);}
+/* Transactions synthétiques déséquilibrées : 6 composantes anonymisées + log-montant */
+const FEATS=["V1","V2","V3","V4","V5","V6","log-montant"];
+const SHIFT=[1.1,-0.9,0.8,0.6,-0.5,0.4,0.7];
+function genData(n, fraudRate, seed){
+  const rnd=mulberry32(seed);const X=[],y=[];
+  for(let i=0;i<n;i++){const f=rnd()<fraudRate?1:0;const row=[];
+    for(let j=0;j<7;j++)row.push(randn(rnd)+(f?SHIFT[j]:0));
+    X.push(row);y.push(f);}
+  return{X,y};
+}
+function trainLR(X,y,epochs,lr){
+  const d=X[0].length;const w=new Array(d).fill(0);let b=0;
+  const mu=[],sd=[];
+  for(let j=0;j<d;j++){const m=X.reduce((a,r)=>a+r[j],0)/X.length;mu.push(m);
+    sd.push(Math.sqrt(X.reduce((a,r)=>a+(r[j]-m)*(r[j]-m),0)/X.length)||1);}
+  const Z=X.map(r=>r.map((v,j)=>(v-mu[j])/sd[j]));
+  const nPos=y.reduce((a,b)=>a+b,0), posW=(y.length-nPos)/Math.max(1,nPos);
+  for(let e=0;e<epochs;e++){
+    const gw=new Array(d).fill(0);let gb=0;
+    for(let i=0;i<Z.length;i++){let s=b;for(let j=0;j<d;j++)s+=w[j]*Z[i][j];
+      const p=1/(1+Math.exp(-s));const err=(p-y[i])*(y[i]?posW:1);
+      for(let j=0;j<d;j++)gw[j]+=err*Z[i][j];gb+=err;}
+    for(let j=0;j<d;j++)w[j]-=lr*gw[j]/Z.length;b-=lr*gb/Z.length;
+  }
+  return{score(r){let s=b;for(let j=0;j<d;j++)s+=w[j]*(r[j]-mu[j])/sd[j];return 1/(1+Math.exp(-s));},
+         importance:FEATS.map((f,j)=>({f,v:Math.round(Math.abs(w[j])*100)/100})).sort((a,b2)=>b2.v-a.v)};
+}
+function auc(scores,y){
+  const pairs=scores.map((s,i)=>[s,y[i]]).sort((a,b)=>a[0]-b[0]);
+  let rankSum=0,nPos=0,nNeg=0;let i=0;
+  const ranks=new Array(pairs.length);
+  while(i<pairs.length){let j=i;while(j+1<pairs.length&&pairs[j+1][0]===pairs[i][0])j++;
+    const avg=(i+j)/2+1;for(let k=i;k<=j;k++)ranks[k]=avg;i=j+1;}
+  pairs.forEach((p,k)=>{if(p[1]===1){rankSum+=ranks[k];nPos++;}else nNeg++;});
+  return Math.round(((rankSum-nPos*(nPos+1)/2)/(nPos*nNeg))*10000)/10000;
+}
+function confusion(scores,y,thr){
+  let tp=0,fp=0,fn=0,tn=0;
+  scores.forEach((s,i)=>{const p=s>=thr?1:0;
+    if(p&&y[i])tp++;else if(p&&!y[i])fp++;else if(!p&&y[i])fn++;else tn++;});
+  return{tp,fp,fn,tn,
+    recall:tp+fn?Math.round(tp/(tp+fn)*1000)/10:0,
+    precision:tp+fp?Math.round(tp/(tp+fp)*1000)/10:0};
+}
+function runDemo(){
+  const train=genData(6000,0.02,7), test=genData(3000,0.02,99);
+  const model=trainLR(train.X,train.y,120,0.5);
+  const scores=test.X.map(r=>model.score(r));
+  return{scores,y:test.y,model,auc:auc(scores,test.y),
+         nFraud:test.y.reduce((a,b)=>a+b,0),n:test.y.length};
+}
+if(typeof document!=="undefined"){
+  const $=id=>document.getElementById(id);
+  let demo=null;
+  function show(){
+    if(!demo)return;
+    const thr=parseFloat($("thr").value);$("thrVal").textContent=thr.toFixed(2).replace(".",",");
+    const c=confusion(demo.scores,demo.y,thr);
+    const imp=demo.model.importance.map(o=>'<div style="min-width:200px;flex:1"><div style="display:flex;justify-content:space-between;font-size:.9rem"><span>'+o.f+'</span><b style="font-family:var(--mono)">'+String(o.v).replace(".",",")+'</b></div><div class="bar2"><i style="width:'+Math.min(100,o.v*45)+'%"></i></div></div>').join("");
+    $("demoOut").innerHTML=
+      '<div class="metrics" style="grid-template-columns:repeat(3,1fr)">'
+      +'<div class="metric"><div class="v" style="color:var(--gold)">'+String(demo.auc).replace(".",",")+'</div><div class="l">ROC-AUC (mini-démo)</div></div>'
+      +'<div class="metric"><div class="v">'+String(c.recall).replace(".",",")+' %</div><div class="l">Rappel fraude</div></div>'
+      +'<div class="metric"><div class="v">'+String(c.precision).replace(".",",")+' %</div><div class="l">Précision</div></div></div>'
+      +'<p style="color:var(--soft)">Jeu de test synthétique : '+demo.n.toLocaleString("fr-CA")+' transactions, '+demo.nFraud+' fraudes (2 %). Matrice de confusion au seuil de '+thr.toFixed(2).replace(".",",")+' :</p>'
+      +'<div class="cm">'
+      +'<div class="cell good"><div class="v">'+c.tp+'</div><div class="l">Fraudes détectées (VP)</div></div>'
+      +'<div class="cell bad"><div class="v">'+c.fp+'</div><div class="l">Fausses alertes (FP)</div></div>'
+      +'<div class="cell bad"><div class="v">'+c.fn+'</div><div class="l">Fraudes manquées (FN)</div></div>'
+      +'<div class="cell good"><div class="v">'+c.tn.toLocaleString("fr-CA")+'</div><div class="l">Transactions normales (VN)</div></div></div>'
+      +'<p style="color:var(--soft);margin-bottom:6px">Variables les plus influentes du mini-modèle (coefficients) :</p>'
+      +'<div style="display:flex;gap:16px;flex-wrap:wrap">'+imp+'</div>';
+  }
+  $("trainBtn").addEventListener("click",()=>{demo=runDemo();show();});
+  $("thr").addEventListener("input",show);
+}
+if(typeof module!=="undefined")module.exports={genData,trainLR,auc,confusion,runDemo};
+</script>
+</body>
+</html>
